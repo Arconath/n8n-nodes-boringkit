@@ -1,0 +1,123 @@
+{
+  "name": "BoringKit: Webhook Merge & Compress PDF",
+  "nodes": [
+    {
+      "id": "webhook-trigger",
+      "name": "Receive PDF Uploads",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "boringkit-merge-compress-pdf",
+        "responseMode": "responseNode",
+        "options": {
+          "binaryPropertyName": "pdf"
+        }
+      }
+    },
+    {
+      "id": "boringkit-merge",
+      "name": "BoringKit Merge PDFs",
+      "type": "n8n-nodes-boringkit.boringKit",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "typeVersion": 1,
+      "position": [520, 300],
+      "parameters": {
+        "resource": "pdf",
+        "operation": "merge-pdf",
+        "inputMode": "binary",
+        "binaryPropertyNames": "pdf0,pdf1",
+        "optionsJson": "{}",
+        "outputBinaryPropertyName": "mergedPdf",
+        "idempotencyKey": ""
+      },
+      "credentials": {
+        "boringKitApi": {
+          "id": "BORINGKIT_CREDENTIAL_ID",
+          "name": "BoringKit API"
+        }
+      }
+    },
+    {
+      "id": "boringkit-compress",
+      "name": "BoringKit Compress PDF",
+      "type": "n8n-nodes-boringkit.boringKit",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "typeVersion": 1,
+      "position": [800, 300],
+      "parameters": {
+        "resource": "pdf",
+        "operation": "compress-pdf",
+        "inputMode": "binary",
+        "binaryPropertyNames": "mergedPdf",
+        "optionsJson": "{\"level\":\"balanced\"}",
+        "outputBinaryPropertyName": "data",
+        "idempotencyKey": ""
+      },
+      "credentials": {
+        "boringKitApi": {
+          "id": "BORINGKIT_CREDENTIAL_ID",
+          "name": "BoringKit API"
+        }
+      }
+    },
+    {
+      "id": "respond-webhook",
+      "name": "Respond With Compressed PDF",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1080, 300],
+      "parameters": {
+        "respondWith": "binary",
+        "inputFieldName": "data"
+      }
+    }
+  ],
+  "connections": {
+    "Receive PDF Uploads": {
+      "main": [
+        [
+          {
+            "node": "BoringKit Merge PDFs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BoringKit Merge PDFs": {
+      "main": [
+        [
+          {
+            "node": "BoringKit Compress PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BoringKit Compress PDF": {
+      "main": [
+        [
+          {
+            "node": "Respond With Compressed PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

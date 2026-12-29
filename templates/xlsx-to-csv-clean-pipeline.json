@@ -1,0 +1,123 @@
+{
+  "name": "BoringKit: XLSX to CSV Clean Pipeline",
+  "nodes": [
+    {
+      "id": "manual-trigger",
+      "name": "Trigger Spreadsheet Pipeline",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 300],
+      "parameters": {}
+    },
+    {
+      "id": "download-xlsx",
+      "name": "Download Source Workbook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300],
+      "parameters": {
+        "url": "https://example.invalid/imports/monthly-orders.xlsx",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "workbook"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "boringkit-xlsx-to-csv",
+      "name": "BoringKit Excel XLSX to CSV",
+      "type": "n8n-nodes-boringkit.boringKit",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "typeVersion": 1,
+      "position": [760, 300],
+      "parameters": {
+        "resource": "spreadsheet",
+        "operation": "xlsx-to-csv",
+        "inputMode": "binary",
+        "binaryPropertyNames": "workbook",
+        "optionsJson": "{\"sheet\":\"1\"}",
+        "outputBinaryPropertyName": "rawCsv",
+        "idempotencyKey": ""
+      },
+      "credentials": {
+        "boringKitApi": {
+          "id": "BORINGKIT_CREDENTIAL_ID",
+          "name": "BoringKit API"
+        }
+      }
+    },
+    {
+      "id": "boringkit-csv-clean",
+      "name": "BoringKit Clean CSV",
+      "type": "n8n-nodes-boringkit.boringKit",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "typeVersion": 1,
+      "position": [1040, 300],
+      "parameters": {
+        "resource": "spreadsheet",
+        "operation": "csv-cleaner",
+        "inputMode": "binary",
+        "binaryPropertyNames": "rawCsv",
+        "optionsJson": "{\"trim\":true,\"removeEmptyRows\":true}",
+        "outputBinaryPropertyName": "cleanCsv",
+        "idempotencyKey": ""
+      },
+      "credentials": {
+        "boringKitApi": {
+          "id": "BORINGKIT_CREDENTIAL_ID",
+          "name": "BoringKit API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Trigger Spreadsheet Pipeline": {
+      "main": [
+        [
+          {
+            "node": "Download Source Workbook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Source Workbook": {
+      "main": [
+        [
+          {
+            "node": "BoringKit Excel XLSX to CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BoringKit Excel XLSX to CSV": {
+      "main": [
+        [
+          {
+            "node": "BoringKit Clean CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

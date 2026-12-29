@@ -1,0 +1,109 @@
+{
+  "name": "BoringKit: Email Attachment PDF to Text",
+  "nodes": [
+    {
+      "id": "email-trigger",
+      "name": "Watch Inbox For PDF Attachments",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "parameters": {
+        "downloadAttachments": true,
+        "dataPropertyAttachmentsPrefixName": "attachment_"
+      },
+      "credentials": {
+        "imap": {
+          "id": "IMAP_CREDENTIAL_ID",
+          "name": "Inbox IMAP"
+        }
+      }
+    },
+    {
+      "id": "boringkit-pdf-to-text",
+      "name": "BoringKit Extract PDF Text",
+      "type": "n8n-nodes-boringkit.boringKit",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "typeVersion": 1,
+      "position": [540, 300],
+      "parameters": {
+        "resource": "pdf",
+        "operation": "pdf-to-text",
+        "inputMode": "binary",
+        "binaryPropertyNames": "attachment_0",
+        "optionsJson": "{}",
+        "outputBinaryPropertyName": "extractedText",
+        "idempotencyKey": ""
+      },
+      "credentials": {
+        "boringKitApi": {
+          "id": "BORINGKIT_CREDENTIAL_ID",
+          "name": "BoringKit API"
+        }
+      }
+    },
+    {
+      "id": "format-summary",
+      "name": "Prepare Extracted Text Record",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [840, 300],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "field-filename",
+              "name": "filename",
+              "value": "={{$json.filename}}",
+              "type": "string"
+            },
+            {
+              "id": "field-text",
+              "name": "extractedText",
+              "value": "={{$json.textPreview}}",
+              "type": "string"
+            },
+            {
+              "id": "field-job-id",
+              "name": "boringKitJobId",
+              "value": "={{$json.jobId}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Watch Inbox For PDF Attachments": {
+      "main": [
+        [
+          {
+            "node": "BoringKit Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BoringKit Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Prepare Extracted Text Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

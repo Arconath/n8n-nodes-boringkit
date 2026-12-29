@@ -1,0 +1,69 @@
+{
+  "name": "n8n-nodes-boringkit",
+  "version": "0.1.1",
+  "description": "BoringKit PDF, image, CSV, XLSX and business document tools for n8n",
+  "license": "MIT",
+  "author": {
+    "name": "Arconath",
+    "email": "support@boringkit.com"
+  },
+  "homepage": "https://boringkit.com/api",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Arconath/n8n-nodes-boringkit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Arconath/n8n-nodes-boringkit/issues",
+    "email": "support@boringkit.com"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "n8n-community-node-package",
+    "n8n",
+    "boringkit",
+    "pdf",
+    "csv",
+    "xlsx",
+    "image"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "templates",
+    "LICENSE"
+  ],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "strict": true,
+    "credentials": [
+      "dist/credentials/BoringKitApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/BoringKit/BoringKit.node.js"
+    ]
+  },
+  "scripts": {
+    "build": "n8n-node build",
+    "dev": "n8n-node dev",
+    "lint": "n8n-node lint",
+    "lint:fix": "n8n-node lint --fix",
+    "test": "n8n-node build && node --test test/*.test.mjs",
+    "release": "n8n-node release",
+    "prepublishOnly": "n8n-node prerelease"
+  },
+  "devDependencies": {
+    "@n8n/node-cli": "1.7.4",
+    "eslint": "9.39.4",
+    "prettier": "3.8.3",
+    "release-it": "21.2.0",
+    "typescript": "5.9.3"
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  }
+}

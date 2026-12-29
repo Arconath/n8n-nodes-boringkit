@@ -1,0 +1,152 @@
+{
+  "name": "BoringKit: Daily CSV Reconcile Report",
+  "nodes": [
+    {
+      "id": "daily-schedule",
+      "name": "Daily Reconciliation Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "fetch-source-csv",
+      "name": "Fetch Ledger CSV",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 220],
+      "parameters": {
+        "url": "https://example.invalid/exports/ledger.csv",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "leftCsv"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "fetch-target-csv",
+      "name": "Fetch Payout CSV",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 380],
+      "parameters": {
+        "url": "https://example.invalid/exports/payouts.csv",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "rightCsv"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "merge-inputs",
+      "name": "Combine CSV Files",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [740, 300],
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition"
+      }
+    },
+    {
+      "id": "boringkit-reconcile",
+      "name": "BoringKit Reconcile 2 CSVs",
+      "type": "n8n-nodes-boringkit.boringKit",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "typeVersion": 1,
+      "position": [1000, 300],
+      "parameters": {
+        "resource": "spreadsheet",
+        "operation": "csv-reconcile",
+        "inputMode": "binary",
+        "binaryPropertyNames": "leftCsv,rightCsv",
+        "optionsJson": "{\"key\":\"invoice_id\"}",
+        "outputBinaryPropertyName": "reconcileReport",
+        "idempotencyKey": ""
+      },
+      "credentials": {
+        "boringKitApi": {
+          "id": "BORINGKIT_CREDENTIAL_ID",
+          "name": "BoringKit API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily Reconciliation Schedule": {
+      "main": [
+        [
+          {
+            "node": "Fetch Ledger CSV",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Payout CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Ledger CSV": {
+      "main": [
+        [
+          {
+            "node": "Combine CSV Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Payout CSV": {
+      "main": [
+        [
+          {
+            "node": "Combine CSV Files",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Combine CSV Files": {
+      "main": [
+        [
+          {
+            "node": "BoringKit Reconcile 2 CSVs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

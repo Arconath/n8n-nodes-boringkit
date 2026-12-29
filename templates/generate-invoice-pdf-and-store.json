@@ -1,0 +1,92 @@
+{
+  "name": "BoringKit: Generate Invoice PDF and Store",
+  "nodes": [
+    {
+      "id": "invoice-webhook",
+      "name": "Receive Invoice Payload",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "boringkit-generate-invoice",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "boringkit-invoice",
+      "name": "BoringKit Generate Invoice PDF",
+      "type": "n8n-nodes-boringkit.boringKit",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "typeVersion": 1,
+      "position": [520, 300],
+      "parameters": {
+        "resource": "invoice",
+        "operation": "invoice-generator",
+        "inputMode": "text",
+        "textInput": "={{JSON.stringify({ number: String($json.body?.invoiceNumber || 'INV-1001'), issueDate: String($json.body?.issueDate || '2026-01-15'), dueDate: String($json.body?.dueDate || '2026-01-29'), currency: String($json.body?.currency || 'USD'), sellerName: String($json.body?.sellerName || 'Example Studio LLC'), sellerDetails: String($json.body?.sellerDetails || '100 Market Street, Suite 400'), logo: String($json.body?.logo || ''), buyerName: String($json.body?.customerName || 'Sample Client Inc.'), buyerDetails: String($json.body?.buyerDetails || ''), taxLabel: String($json.body?.taxLabel || 'Tax'), taxRate: String($json.body?.taxRate ?? '0'), discountType: String($json.body?.discountType || 'amount'), discount: String($json.body?.discount ?? '0'), shipping: String($json.body?.shipping ?? '0'), amountPaid: String($json.body?.amountPaid ?? '0'), paymentMethod: String($json.body?.paymentMethod || 'Bank Transfer'), notes: String($json.body?.notes || ''), terms: String($json.body?.terms || 'Net 14'), accent: String($json.body?.accent || '#123456'), items: Array.isArray($json.body?.items) && $json.body.items.length ? $json.body.items.map((item, idx) => ({ id: String(item.id || idx + 1), description: String(item.description || ''), quantity: String(item.quantity ?? '1'), unitPrice: String(item.unitPrice ?? '0') })) : [{ id: '1', description: 'Monthly Retainer', quantity: '1', unitPrice: '500' }] })}}",
+        "optionsJson": "{}",
+        "outputBinaryPropertyName": "invoicePdf",
+        "idempotencyKey": "={{$json.body?.invoiceNumber ? 'invoice-' + $json.body.invoiceNumber : ''}}"
+      },
+      "credentials": {
+        "boringKitApi": {
+          "id": "BORINGKIT_CREDENTIAL_ID",
+          "name": "BoringKit API"
+        }
+      }
+    },
+    {
+      "id": "upload-invoice-s3",
+      "name": "Store Invoice PDF",
+      "type": "n8n-nodes-base.s3",
+      "typeVersion": 1,
+      "position": [820, 300],
+      "parameters": {
+        "operation": "upload",
+        "bucketName": "invoices-archive",
+        "fileName": "={{$json.filename}}",
+        "binaryPropertyName": "invoicePdf"
+      },
+      "credentials": {
+        "s3": {
+          "id": "S3_CREDENTIAL_ID",
+          "name": "Object Storage S3"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Receive Invoice Payload": {
+      "main": [
+        [
+          {
+            "node": "BoringKit Generate Invoice PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BoringKit Generate Invoice PDF": {
+      "main": [
+        [
+          {
+            "node": "Store Invoice PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

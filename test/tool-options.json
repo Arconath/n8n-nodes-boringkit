@@ -1,0 +1,203 @@
+{
+  "tools": {
+    "compress-pdf": [
+      "level",
+      "grayscale",
+      "stripMetadata"
+    ],
+    "csv-cleaner": [
+      "delimiter",
+      "outputDelimiter",
+      "header",
+      "trim",
+      "collapseSpaces",
+      "removeEmptyRows",
+      "removeEmptyColumns",
+      "dedupe",
+      "dedupeColumns",
+      "ignoreCase",
+      "format",
+      "spreadsheetSafe"
+    ],
+    "csv-reconcile": [
+      "delimiter",
+      "key",
+      "leftFile",
+      "rightFile"
+    ],
+    "invoice-generator": [],
+    "merge-pdf": [],
+    "pdf-to-text": [],
+    "xlsx-to-csv": [
+      "sheet",
+      "delimiter",
+      "dates",
+      "spreadsheetSafe",
+      "bom"
+    ]
+  },
+  "optionSchemas": {
+    "compress-pdf": {
+      "level": {
+        "type": "string",
+        "default": "balanced",
+        "enum": [
+          "light",
+          "balanced",
+          "strong"
+        ],
+        "maxLength": 65536
+      },
+      "grayscale": {
+        "type": "boolean",
+        "default": false
+      },
+      "stripMetadata": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "csv-cleaner": {
+      "delimiter": {
+        "type": "string",
+        "default": "auto",
+        "enum": [
+          "auto",
+          ",",
+          ";",
+          "\t",
+          "|"
+        ],
+        "maxLength": 65536
+      },
+      "outputDelimiter": {
+        "type": "string",
+        "default": "same",
+        "enum": [
+          "same",
+          ",",
+          ";",
+          "\t",
+          "|"
+        ],
+        "maxLength": 65536
+      },
+      "header": {
+        "type": "boolean",
+        "default": true
+      },
+      "trim": {
+        "type": "boolean",
+        "default": true
+      },
+      "collapseSpaces": {
+        "type": "boolean",
+        "default": true
+      },
+      "removeEmptyRows": {
+        "type": "boolean",
+        "default": true
+      },
+      "removeEmptyColumns": {
+        "type": "boolean",
+        "default": true
+      },
+      "dedupe": {
+        "type": "boolean",
+        "default": false
+      },
+      "dedupeColumns": {
+        "type": "string",
+        "default": "",
+        "maxLength": 65536
+      },
+      "ignoreCase": {
+        "type": "boolean",
+        "default": false
+      },
+      "format": {
+        "type": "string",
+        "default": "csv",
+        "enum": [
+          "csv",
+          "markdown"
+        ],
+        "maxLength": 65536
+      },
+      "spreadsheetSafe": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "csv-reconcile": {
+      "delimiter": {
+        "type": "string",
+        "default": ",",
+        "maxLength": 65536,
+        "enum": [
+          ",",
+          ";",
+          "\t",
+          "|"
+        ]
+      },
+      "key": {
+        "type": "string",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 65536
+      },
+      "leftFile": {
+        "type": "string",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 65536
+      },
+      "rightFile": {
+        "type": "string",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 65536
+      }
+    },
+    "invoice-generator": {},
+    "merge-pdf": {},
+    "pdf-to-text": {},
+    "xlsx-to-csv": {
+      "sheet": {
+        "type": "string",
+        "default": "1",
+        "pattern": "^([1-9][0-9]{0,3}|all)$",
+        "maxLength": 65536
+      },
+      "delimiter": {
+        "type": "string",
+        "default": ",",
+        "enum": [
+          ",",
+          ";",
+          "\t",
+          "|"
+        ],
+        "maxLength": 65536
+      },
+      "dates": {
+        "type": "string",
+        "default": "iso",
+        "enum": [
+          "iso",
+          "serial"
+        ],
+        "maxLength": 65536
+      },
+      "spreadsheetSafe": {
+        "type": "boolean",
+        "default": true
+      },
+      "bom": {
+        "type": "boolean",
+        "default": false
+      }
+    }
+  }
+}
