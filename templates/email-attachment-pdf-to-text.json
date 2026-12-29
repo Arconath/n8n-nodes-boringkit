@@ -25,16 +25,15 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000,
-      "typeVersion": 1,
+      "typeVersion": 2,
       "position": [540, 300],
       "parameters": {
         "resource": "pdf",
         "operation": "pdf-to-text",
-        "inputMode": "binary",
         "binaryPropertyNames": "attachment_0",
-        "optionsJson": "{}",
-        "outputBinaryPropertyName": "extractedText",
-        "idempotencyKey": ""
+        "additionalOptions": {
+          "outputBinaryPropertyName": "extractedText"
+        }
       },
       "credentials": {
         "boringKitApi": {
@@ -44,30 +43,43 @@
       }
     },
     {
+      "id": "read-text-file",
+      "name": "Read Text File",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [840, 300],
+      "parameters": {
+        "operation": "text",
+        "binaryPropertyName": "extractedText",
+        "destinationKey": "extractedText",
+        "options": {}
+      }
+    },
+    {
       "id": "format-summary",
       "name": "Prepare Extracted Text Record",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [840, 300],
+      "position": [1140, 300],
       "parameters": {
         "assignments": {
           "assignments": [
             {
               "id": "field-filename",
               "name": "filename",
-              "value": "={{$json.filename}}",
+              "value": "={{ $('BoringKit Extract PDF Text').item.json.filename }}",
               "type": "string"
             },
             {
               "id": "field-text",
               "name": "extractedText",
-              "value": "={{$json.textPreview}}",
+              "value": "={{ $json.extractedText }}",
               "type": "string"
             },
             {
               "id": "field-job-id",
               "name": "boringKitJobId",
-              "value": "={{$json.jobId}}",
+              "value": "={{ $('BoringKit Extract PDF Text').item.json.jobId }}",
               "type": "string"
             }
           ]
@@ -88,6 +100,17 @@
       ]
     },
     "BoringKit Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Read Text File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Text File": {
       "main": [
         [
           {

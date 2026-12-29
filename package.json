@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-boringkit",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "BoringKit PDF, image, CSV, XLSX and business document tools for n8n",
   "license": "MIT",
   "author": {

@@ -1,5 +1,12 @@
 {
   "tools": {
+    "compress-image": [
+      "format",
+      "quality",
+      "targetBytes",
+      "maxDimension",
+      "background"
+    ],
     "compress-pdf": [
       "level",
       "grayscale",
@@ -25,9 +32,47 @@
       "leftFile",
       "rightFile"
     ],
+    "csv-to-xlsx": [
+      "delimiter",
+      "numbers",
+      "headerBold"
+    ],
     "invoice-generator": [],
     "merge-pdf": [],
+    "pdf-form-mail-merge": [
+      "mapping",
+      "ignoredColumns",
+      "fontSize"
+    ],
+    "pdf-to-images": [
+      "format",
+      "dpi",
+      "quality",
+      "pages"
+    ],
     "pdf-to-text": [],
+    "pdf-visual-compare": [
+      "beforeFile",
+      "afterFile",
+      "dpi",
+      "threshold"
+    ],
+    "split-pdf": [
+      "pages",
+      "mode",
+      "every",
+      "ranges"
+    ],
+    "watermark-pdf": [
+      "text",
+      "pages",
+      "fontSize",
+      "opacity",
+      "rotation",
+      "color",
+      "position",
+      "bold"
+    ],
     "xlsx-to-csv": [
       "sheet",
       "delimiter",
@@ -37,6 +82,43 @@
     ]
   },
   "optionSchemas": {
+    "compress-image": {
+      "format": {
+        "type": "string",
+        "default": "same",
+        "enum": [
+          "same",
+          "image/jpeg",
+          "image/png",
+          "image/webp",
+          "image/avif"
+        ],
+        "maxLength": 65536
+      },
+      "quality": {
+        "type": "number",
+        "default": 0.8,
+        "minimum": 0.01,
+        "maximum": 1
+      },
+      "background": {
+        "type": "string",
+        "default": "#ffffff",
+        "maxLength": 65536
+      },
+      "targetBytes": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 33554432,
+        "whenOmitted": "disabled"
+      },
+      "maxDimension": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 12000,
+        "whenOmitted": "disabled"
+      }
+    },
     "compress-pdf": {
       "level": {
         "type": "string",
@@ -160,9 +242,194 @@
         "maxLength": 65536
       }
     },
+    "csv-to-xlsx": {
+      "delimiter": {
+        "type": "string",
+        "default": "auto",
+        "enum": [
+          "auto",
+          ",",
+          ";",
+          "\t",
+          "|"
+        ],
+        "maxLength": 65536
+      },
+      "numbers": {
+        "type": "string",
+        "default": "text",
+        "enum": [
+          "text",
+          "detect"
+        ],
+        "maxLength": 65536
+      },
+      "headerBold": {
+        "type": "boolean",
+        "default": true
+      }
+    },
     "invoice-generator": {},
     "merge-pdf": {},
+    "pdf-form-mail-merge": {
+      "mapping": {
+        "type": "string",
+        "required": true,
+        "minLength": 2,
+        "maxLength": 65536
+      },
+      "ignoredColumns": {
+        "type": "string",
+        "default": "[]",
+        "maxLength": 65536
+      },
+      "fontSize": {
+        "type": "number",
+        "minimum": 8,
+        "maximum": 18,
+        "integerRequired": true,
+        "default": 12
+      }
+    },
+    "pdf-to-images": {
+      "format": {
+        "type": "string",
+        "default": "png",
+        "enum": [
+          "png",
+          "jpeg"
+        ],
+        "maxLength": 65536
+      },
+      "dpi": {
+        "type": "number",
+        "default": 144,
+        "minimum": 36,
+        "maximum": 600,
+        "integerRequired": true
+      },
+      "quality": {
+        "type": "number",
+        "default": 0.9,
+        "minimum": 0.01,
+        "maximum": 1
+      },
+      "pages": {
+        "type": "string",
+        "default": "all",
+        "maxLength": 65536
+      }
+    },
     "pdf-to-text": {},
+    "pdf-visual-compare": {
+      "beforeFile": {
+        "type": "string",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 255
+      },
+      "afterFile": {
+        "type": "string",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 255
+      },
+      "dpi": {
+        "type": "string",
+        "enum": [
+          "72",
+          "96"
+        ],
+        "default": "72",
+        "maxLength": 2
+      },
+      "threshold": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 32,
+        "integerRequired": true,
+        "default": 0
+      }
+    },
+    "split-pdf": {
+      "pages": {
+        "type": "string",
+        "default": "all",
+        "maxLength": 65536
+      },
+      "mode": {
+        "type": "string",
+        "default": "pages",
+        "enum": [
+          "pages",
+          "every",
+          "ranges"
+        ],
+        "maxLength": 65536
+      },
+      "every": {
+        "type": "number",
+        "default": 2,
+        "minimum": 1,
+        "maximum": 200,
+        "integerRequired": true
+      },
+      "ranges": {
+        "type": "string",
+        "default": "",
+        "maxLength": 65536
+      }
+    },
+    "watermark-pdf": {
+      "text": {
+        "type": "string",
+        "default": "",
+        "maxLength": 65536
+      },
+      "fontSize": {
+        "type": "number",
+        "default": 36,
+        "minimum": 4,
+        "maximum": 144
+      },
+      "opacity": {
+        "type": "number",
+        "default": 0.25,
+        "minimum": 0,
+        "maximum": 1
+      },
+      "rotation": {
+        "type": "number",
+        "default": -45,
+        "minimum": -360,
+        "maximum": 360
+      },
+      "color": {
+        "type": "string",
+        "default": "#888888",
+        "maxLength": 65536
+      },
+      "position": {
+        "type": "string",
+        "default": "center",
+        "enum": [
+          "center",
+          "tile",
+          "top",
+          "bottom"
+        ],
+        "maxLength": 65536
+      },
+      "pages": {
+        "type": "string",
+        "default": "all",
+        "maxLength": 65536
+      },
+      "bold": {
+        "type": "boolean",
+        "default": false
+      }
+    },
     "xlsx-to-csv": {
       "sheet": {
         "type": "string",

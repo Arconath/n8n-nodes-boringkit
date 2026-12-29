@@ -63,6 +63,7 @@ export interface BoringKitApiErrorOptions {
   details?: unknown;
   jobId?: string;
   retryAfterMs?: number;
+  hint?: string;
 }
 
 export class BoringKitApiError extends Error {
@@ -71,6 +72,8 @@ export class BoringKitApiError extends Error {
   readonly details?: unknown;
   readonly jobId?: string;
   readonly retryAfterMs?: number;
+  /** What the user can do next. */
+  readonly hint?: string;
 
   constructor(message: string, options: BoringKitApiErrorOptions = {}) {
     super(message);
@@ -80,6 +83,29 @@ export class BoringKitApiError extends Error {
     this.details = options.details;
     this.jobId = options.jobId;
     this.retryAfterMs = options.retryAfterMs;
+    this.hint = options.hint ?? nextStep(options.status, options.code);
+  }
+}
+
+function nextStep(status?: number, code?: string): string | undefined {
+  if (code === 'job_failed') {
+    return 'The cloud files of a failed job are returned. Retry On Fail repeats this result, so check the file and options and run the workflow again.';
+  }
+  switch (status) {
+    case 401:
+      return 'Check the API key in the BoringKit credential. Keys are created at boringkit.com under Account, API keys.';
+    case 402:
+      return 'No cloud files are left, or the plan has ended. Check your plan at boringkit.com under Account.';
+    case 403:
+      return 'The API needs an active trial or Pro, a verified email, and a key with the jobs:read and jobs:write scopes.';
+    case 404:
+      return 'Check the tool slug. The API documentation at boringkit.com lists every tool.';
+    case 413:
+      return 'Use a smaller file. File limits depend on the tool and your plan.';
+    case 429:
+      return 'Wait a moment, or process fewer items at once.';
+    default:
+      return undefined;
   }
 }
 
@@ -297,11 +323,17 @@ function isTransient(err: unknown): boolean {
   return status === 408 || status === 429 || status >= 500;
 }
 
-/** Retry an idempotent read with bounded backoff, honouring Retry-After. */
+/** The server refused the run before it read the input, so nothing was charged. */
+function isRefusedRun(err: unknown): boolean {
+  return err instanceof BoringKitApiError && (err.status === 429 || err.code === 'sync_run_busy');
+}
+
+/** Retry with bounded backoff, honouring Retry-After. */
 async function withRetry<T>(
   attempt: () => Promise<T>,
   wait: (ms: number) => Promise<void>,
   deadline = Number.POSITIVE_INFINITY,
+  retryable: (error: unknown) => boolean = isTransient,
 ): Promise<T> {
   for (let tries = 1; ; tries += 1) {
     const outcome = await attempt().then(
@@ -312,7 +344,7 @@ async function withRetry<T>(
       return outcome.value;
     }
     const remaining = deadline - Date.now();
-    if (tries >= MAX_ATTEMPTS || remaining <= 0 || !isTransient(outcome.error)) {
+    if (tries >= MAX_ATTEMPTS || remaining <= 0 || !retryable(outcome.error)) {
       throw outcome.error;
     }
     const retryAfterMs =
@@ -395,7 +427,10 @@ async function downloadPresignedOutput(
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (!(error instanceof Error)) return String(error);
+  // fetch reports only "fetch failed"; the reason, such as ENOTFOUND, is in the cause.
+  const reason = asRecord(error.cause)?.code;
+  return typeof reason === 'string' ? `${error.message} (${reason})` : error.message;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -409,6 +444,12 @@ export async function runBoringKitTool(params: RunBoringKitToolParams): Promise<
   const apiKey = typeof params.apiKey === 'string' ? params.apiKey.trim() : '';
   if (!apiKey) {
     throw new BoringKitApiError('BoringKit API key is required.');
+  }
+  // fetch would quote the whole header, key included, in its error.
+  if (!/^[\x21-\x7e]+$/.test(apiKey)) {
+    throw new BoringKitApiError(
+      'The BoringKit API key contains a space, a line break or another character that does not belong. Copy the key again.',
+    );
   }
 
   const slug = typeof params.slug === 'string' ? params.slug.trim() : '';
@@ -429,6 +470,11 @@ export async function runBoringKitTool(params: RunBoringKitToolParams): Promise<
   };
   if (typeof params.idempotencyKey === 'string' && params.idempotencyKey.trim()) {
     headers['Idempotency-Key'] = params.idempotencyKey.trim();
+    if (!/^[\x20-\x7e]{1,200}$/.test(headers['Idempotency-Key'])) {
+      throw new BoringKitApiError(
+        'The Idempotency Key may hold up to 200 letters, digits and common symbols, without accents or line breaks.',
+      );
+    }
   }
 
   let body: FormData | string;
@@ -458,15 +504,30 @@ export async function runBoringKitTool(params: RunBoringKitToolParams): Promise<
   const retryHint = idempotencyKey
     ? `Retry with the same Idempotency-Key (${idempotencyKey}) so the job is not charged twice.`
     : 'The job may have been accepted and charged; check before running it again.';
-  const res = await fetchImpl(runUrl, {
-    method: 'POST',
-    headers,
-    body,
-    redirect: 'error',
-    signal: AbortSignal.timeout(params.requestTimeoutMs ?? DEFAULT_RUN_TIMEOUT_MS),
-  }).catch((error: unknown) => {
-    throw new BoringKitApiError(`BoringKit run request did not complete: ${errorMessage(error)}. ${retryHint}`);
-  });
+  const res = await withRetry(
+    async () => {
+      const response = await fetchImpl(runUrl, {
+        method: 'POST',
+        headers,
+        body,
+        redirect: 'error',
+        signal: AbortSignal.timeout(params.requestTimeoutMs ?? DEFAULT_RUN_TIMEOUT_MS),
+      }).catch((error: unknown) => {
+        throw new BoringKitApiError(
+          `BoringKit run request did not complete: ${errorMessage(error)}. ${retryHint}`,
+        );
+      });
+      if (response.status === 200 || response.status === 202) return response;
+      throw buildApiErrorFromResponse(
+        response.status,
+        await response.text(),
+        response.headers.get('retry-after'),
+      );
+    },
+    wait,
+    undefined,
+    isRefusedRun,
+  );
 
   if (res.status === 200) {
     const headerJobId = (res.headers.get('x-boringkit-job-id') || '').trim();
@@ -498,178 +559,173 @@ export async function runBoringKitTool(params: RunBoringKitToolParams): Promise<
     };
   }
 
-  if (res.status === 202) {
-    const acceptedText = await res.text();
-    const acceptedPayload = parseJsonObject(acceptedText);
-    if (!acceptedPayload) {
-      throw new BoringKitApiError('BoringKit API returned invalid JSON for 202 Accepted.', {
-        status: 202,
-      });
-    }
-
-    const acceptedData = asRecord(acceptedPayload.data);
-    const acceptedMeta = asRecord(acceptedPayload.meta);
-    const rawJobId =
-      acceptedData?.id ??
-      acceptedData?.jobId ??
-      acceptedPayload.jobId ??
-      acceptedPayload.id;
-    const jobId = typeof rawJobId === 'string' ? rawJobId.trim() : '';
-    if (!jobId) {
-      throw new BoringKitApiError('BoringKit 202 Accepted response is missing jobId.', {
-        status: 202,
-      });
-    }
-
-    const accepted: Record<string, unknown> = acceptedPayload;
-    // The job is accepted and charged from here on: every failure must name it.
-    return await finishAcceptedJob(jobId).catch((error: unknown) => {
-      const known = error instanceof BoringKitApiError ? error : undefined;
-      const message = errorMessage(error);
-      throw new BoringKitApiError(
-        message.includes(jobId) ? message : `BoringKit job ${jobId}: ${message}`,
-        { status: known?.status, code: known?.code, details: known?.details, jobId },
-      );
+  const acceptedText = await res.text();
+  const acceptedPayload = parseJsonObject(acceptedText);
+  if (!acceptedPayload) {
+    throw new BoringKitApiError('BoringKit API returned invalid JSON for 202 Accepted.', {
+      status: 202,
     });
-
-    async function finishAcceptedJob(jobId: string): Promise<RunBoringKitToolResult> {
-      const rawPollUrl =
-        typeof acceptedMeta?.pollUrl === 'string'
-          ? acceptedMeta.pollUrl
-          : typeof accepted.pollUrl === 'string'
-            ? accepted.pollUrl
-            : `/api/jobs/${encodeURIComponent(jobId)}`;
-      const rawDownloadIntentUrl =
-        typeof acceptedMeta?.downloadIntentUrl === 'string'
-          ? acceptedMeta.downloadIntentUrl
-          : typeof accepted.downloadIntentUrl === 'string'
-            ? accepted.downloadIntentUrl
-            : `/api/jobs/${encodeURIComponent(jobId)}/download-intent`;
-
-      const pollUrl = resolveApiUrl(cleanBaseUrl, parsedBase, rawPollUrl, 'pollUrl');
-      const downloadIntentUrl = resolveApiUrl(
-        cleanBaseUrl,
-        parsedBase,
-        rawDownloadIntentUrl,
-        'downloadIntentUrl',
-      );
-
-      const readTimeoutMs = params.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
-      const deadline = Date.now() + maxWaitMs;
-      let completedJob: Record<string, unknown> | undefined;
-
-      while (true) {
-        const pollPayload = await withRetry(
-          () => fetchJsonAuthenticated(fetchImpl, pollUrl, apiKey, readTimeoutMs),
-          wait,
-          deadline,
-        );
-        const job = asRecord(pollPayload.data) ?? pollPayload;
-        const status = typeof job.status === 'string' ? job.status : 'unknown';
-
-        if (status === 'succeeded') {
-          completedJob = job;
-          break;
-        }
-        if (status === 'failed' || status === 'canceled') {
-          const jobError =
-            typeof job.error === 'string' && job.error.trim()
-              ? job.error.trim()
-              : `Job ${jobId} ${status}.`;
-          throw new BoringKitApiError(
-            `BoringKit job ${jobId} ${status}: ${jobError}`,
-            {
-              status: 422,
-              code: status === 'failed' ? 'job_failed' : 'job_canceled',
-              jobId,
-              details: job,
-            },
-          );
-        }
-        if (status !== 'queued' && status !== 'running') {
-          throw new BoringKitApiError(
-            `Unexpected BoringKit job status "${status}" for job ${jobId}.`,
-            { status: 500, code: 'unexpected_job_status', jobId },
-          );
-        }
-
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) {
-          throw new BoringKitApiError(
-            `BoringKit job ${jobId} did not finish within ${maxWaitMs}ms (last status: ${status}).`,
-            { status: 504, code: 'job_poll_timeout', jobId },
-          );
-        }
-        const sleepMs = Math.min(pollIntervalMs, remaining);
-        if (sleepMs > 0) {
-          await wait(sleepMs);
-        }
-      }
-
-      const intentPayload = await withRetry(
-        () => fetchJsonAuthenticated(fetchImpl, downloadIntentUrl, apiKey, readTimeoutMs),
-        wait,
-      );
-      const intentData = asRecord(intentPayload.data) ?? intentPayload;
-      const downloadUrl =
-        typeof intentData.downloadUrl === 'string'
-          ? intentData.downloadUrl
-          : typeof intentData.url === 'string'
-            ? intentData.url
-            : '';
-      if (!downloadUrl) {
-        throw new BoringKitApiError(
-          `BoringKit download-intent response for job ${jobId} is missing downloadUrl.`,
-          { status: 502, jobId },
-        );
-      }
-
-      const downloadTimeoutMs = params.requestTimeoutMs ?? DEFAULT_DOWNLOAD_TIMEOUT_MS;
-      const downloaded = await withRetry(
-        () => downloadPresignedOutput(fetchImpl, downloadUrl, downloadTimeoutMs),
-        wait,
-      );
-      const jobOutput = asRecord(completedJob?.output);
-      const firstArtifact = Array.isArray(jobOutput?.artifacts)
-        ? asRecord(jobOutput.artifacts[0])
-        : undefined;
-
-      const contentType =
-        (downloaded.contentType && downloaded.contentType !== 'application/octet-stream'
-          ? downloaded.contentType
-          : undefined) ??
-        (typeof intentData.contentType === 'string' ? intentData.contentType : undefined) ??
-        (typeof firstArtifact?.contentType === 'string' ? firstArtifact.contentType : undefined) ??
-        downloaded.contentType ??
-        'application/octet-stream';
-
-      const dispositionFilename = parseContentDispositionFilename(downloaded.contentDisposition);
-      const intentFilename =
-        typeof intentData.filename === 'string'
-          ? intentData.filename
-          : typeof intentData.name === 'string'
-            ? intentData.name
-            : undefined;
-      const artifactFilename =
-        typeof firstArtifact?.name === 'string' ? firstArtifact.name : undefined;
-
-      const filename = sanitizeFilename(
-        dispositionFilename || intentFilename || artifactFilename,
-        defaultFilenameForSlug(slug, contentType),
-      );
-      const costUnits = parseCostUnits(completedJob?.costUnits ?? acceptedData?.costUnits ?? 1);
-
-      return {
-        buffer: downloaded.buffer,
-        contentType,
-        filename,
-        jobId,
-        costUnits,
-        toolSlug: slug,
-      };
-    }
   }
 
-  const errBody = await res.text();
-  throw buildApiErrorFromResponse(res.status, errBody, res.headers.get('retry-after'));
+  const acceptedData = asRecord(acceptedPayload.data);
+  const acceptedMeta = asRecord(acceptedPayload.meta);
+  const rawJobId =
+    acceptedData?.id ??
+    acceptedData?.jobId ??
+    acceptedPayload.jobId ??
+    acceptedPayload.id;
+  const jobId = typeof rawJobId === 'string' ? rawJobId.trim() : '';
+  if (!jobId) {
+    throw new BoringKitApiError('BoringKit 202 Accepted response is missing jobId.', {
+      status: 202,
+    });
+  }
+
+  const accepted: Record<string, unknown> = acceptedPayload;
+  // The job is accepted and charged from here on: every failure must name it.
+  return await finishAcceptedJob(jobId).catch((error: unknown) => {
+    const known = error instanceof BoringKitApiError ? error : undefined;
+    const message = errorMessage(error);
+    throw new BoringKitApiError(
+      message.includes(jobId) ? message : `BoringKit job ${jobId}: ${message}`,
+      { status: known?.status, code: known?.code, details: known?.details, jobId },
+    );
+  });
+
+  async function finishAcceptedJob(jobId: string): Promise<RunBoringKitToolResult> {
+    const rawPollUrl =
+      typeof acceptedMeta?.pollUrl === 'string'
+        ? acceptedMeta.pollUrl
+        : typeof accepted.pollUrl === 'string'
+          ? accepted.pollUrl
+          : `/api/jobs/${encodeURIComponent(jobId)}`;
+    const rawDownloadIntentUrl =
+      typeof acceptedMeta?.downloadIntentUrl === 'string'
+        ? acceptedMeta.downloadIntentUrl
+        : typeof accepted.downloadIntentUrl === 'string'
+          ? accepted.downloadIntentUrl
+          : `/api/jobs/${encodeURIComponent(jobId)}/download-intent`;
+
+    const pollUrl = resolveApiUrl(cleanBaseUrl, parsedBase, rawPollUrl, 'pollUrl');
+    const downloadIntentUrl = resolveApiUrl(
+      cleanBaseUrl,
+      parsedBase,
+      rawDownloadIntentUrl,
+      'downloadIntentUrl',
+    );
+
+    const readTimeoutMs = params.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    const deadline = Date.now() + maxWaitMs;
+    let completedJob: Record<string, unknown> | undefined;
+
+    while (true) {
+      const pollPayload = await withRetry(
+        () => fetchJsonAuthenticated(fetchImpl, pollUrl, apiKey, readTimeoutMs),
+        wait,
+        deadline,
+      );
+      const job = asRecord(pollPayload.data) ?? pollPayload;
+      const status = typeof job.status === 'string' ? job.status : 'unknown';
+
+      if (status === 'succeeded') {
+        completedJob = job;
+        break;
+      }
+      if (status === 'failed' || status === 'canceled') {
+        const jobError =
+          typeof job.error === 'string' && job.error.trim()
+            ? job.error.trim()
+            : `Job ${jobId} ${status}.`;
+        throw new BoringKitApiError(
+          `BoringKit job ${jobId} ${status}: ${jobError}`,
+          {
+            status: 422,
+            code: status === 'failed' ? 'job_failed' : 'job_canceled',
+            jobId,
+            details: job,
+          },
+        );
+      }
+      if (status !== 'queued' && status !== 'running') {
+        throw new BoringKitApiError(
+          `Unexpected BoringKit job status "${status}" for job ${jobId}.`,
+          { status: 500, code: 'unexpected_job_status', jobId },
+        );
+      }
+
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new BoringKitApiError(
+          `BoringKit job ${jobId} did not finish within ${maxWaitMs}ms (last status: ${status}).`,
+          { status: 504, code: 'job_poll_timeout', jobId },
+        );
+      }
+      const sleepMs = Math.min(pollIntervalMs, remaining);
+      if (sleepMs > 0) {
+        await wait(sleepMs);
+      }
+    }
+
+    const intentPayload = await withRetry(
+      () => fetchJsonAuthenticated(fetchImpl, downloadIntentUrl, apiKey, readTimeoutMs),
+      wait,
+    );
+    const intentData = asRecord(intentPayload.data) ?? intentPayload;
+    const downloadUrl =
+      typeof intentData.downloadUrl === 'string'
+        ? intentData.downloadUrl
+        : typeof intentData.url === 'string'
+          ? intentData.url
+          : '';
+    if (!downloadUrl) {
+      throw new BoringKitApiError(
+        `BoringKit download-intent response for job ${jobId} is missing downloadUrl.`,
+        { status: 502, jobId },
+      );
+    }
+
+    const downloadTimeoutMs = params.requestTimeoutMs ?? DEFAULT_DOWNLOAD_TIMEOUT_MS;
+    const downloaded = await withRetry(
+      () => downloadPresignedOutput(fetchImpl, downloadUrl, downloadTimeoutMs),
+      wait,
+    );
+    const jobOutput = asRecord(completedJob?.output);
+    const firstArtifact = Array.isArray(jobOutput?.artifacts)
+      ? asRecord(jobOutput.artifacts[0])
+      : undefined;
+
+    const contentType =
+      (downloaded.contentType && downloaded.contentType !== 'application/octet-stream'
+        ? downloaded.contentType
+        : undefined) ??
+      (typeof intentData.contentType === 'string' ? intentData.contentType : undefined) ??
+      (typeof firstArtifact?.contentType === 'string' ? firstArtifact.contentType : undefined) ??
+      downloaded.contentType ??
+      'application/octet-stream';
+
+    const dispositionFilename = parseContentDispositionFilename(downloaded.contentDisposition);
+    const intentFilename =
+      typeof intentData.filename === 'string'
+        ? intentData.filename
+        : typeof intentData.name === 'string'
+          ? intentData.name
+          : undefined;
+    const artifactFilename =
+      typeof firstArtifact?.name === 'string' ? firstArtifact.name : undefined;
+
+    const filename = sanitizeFilename(
+      dispositionFilename || intentFilename || artifactFilename,
+      defaultFilenameForSlug(slug, contentType),
+    );
+    const costUnits = parseCostUnits(completedJob?.costUnits ?? acceptedData?.costUnits ?? 1);
+
+    return {
+      buffer: downloaded.buffer,
+      contentType,
+      filename,
+      jobId,
+      costUnits,
+      toolSlug: slug,
+    };
+  }
 }

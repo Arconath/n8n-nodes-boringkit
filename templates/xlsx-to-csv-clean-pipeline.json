@@ -34,16 +34,16 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000,
-      "typeVersion": 1,
+      "typeVersion": 2,
       "position": [760, 300],
       "parameters": {
         "resource": "spreadsheet",
         "operation": "xlsx-to-csv",
-        "inputMode": "binary",
         "binaryPropertyNames": "workbook",
-        "optionsJson": "{\"sheet\":\"1\"}",
-        "outputBinaryPropertyName": "rawCsv",
-        "idempotencyKey": ""
+        "additionalOptions": {
+          "sheet": "1",
+          "outputBinaryPropertyName": "rawCsv"
+        }
       },
       "credentials": {
         "boringKitApi": {
@@ -59,16 +59,18 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000,
-      "typeVersion": 1,
+      "typeVersion": 2,
       "position": [1040, 300],
       "parameters": {
         "resource": "spreadsheet",
         "operation": "csv-cleaner",
         "inputMode": "binary",
         "binaryPropertyNames": "rawCsv",
-        "optionsJson": "{\"trim\":true,\"removeEmptyRows\":true}",
-        "outputBinaryPropertyName": "cleanCsv",
-        "idempotencyKey": ""
+        "additionalOptions": {
+          "trim": true,
+          "removeEmptyRows": true,
+          "outputBinaryPropertyName": "cleanCsv"
+        }
       },
       "credentials": {
         "boringKitApi": {

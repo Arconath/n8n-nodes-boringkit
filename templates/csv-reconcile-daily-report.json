@@ -72,16 +72,16 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000,
-      "typeVersion": 1,
+      "typeVersion": 2,
       "position": [1000, 300],
       "parameters": {
         "resource": "spreadsheet",
         "operation": "csv-reconcile",
-        "inputMode": "binary",
         "binaryPropertyNames": "leftCsv,rightCsv",
-        "optionsJson": "{\"key\":\"invoice_id\"}",
-        "outputBinaryPropertyName": "reconcileReport",
-        "idempotencyKey": ""
+        "reconcileKey": "invoice_id",
+        "additionalOptions": {
+          "outputBinaryPropertyName": "reconcileReport"
+        }
       },
       "credentials": {
         "boringKitApi": {

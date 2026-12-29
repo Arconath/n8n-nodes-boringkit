@@ -3,9 +3,9 @@ import {
   NodeApiError,
   NodeConnectionTypes,
   NodeOperationError,
+  type IBinaryData,
   type IDataObject,
   type IExecuteFunctions,
-  type INode,
   type INodeExecutionData,
   type INodeType,
   type INodeTypeDescription,
@@ -17,6 +17,9 @@ import {
   runBoringKitTool,
   type BoringKitFileInput,
 } from './client';
+import { checkFileCount, effectiveInputMode, inputProperties, readTextInput } from './input';
+import { buildInvoice, checkInvoiceJson, invoiceProperties } from './invoice';
+import { readAdditionalOptions, readToolOptions, toolOptionProperties } from './options';
 
 const MAX_TEXT_PREVIEW_BYTES = 256 * 1024;
 
@@ -37,22 +40,24 @@ const EXT_BY_MIME_TYPE: Record<string, string> = {
   'text/plain': 'txt',
 };
 
-function deriveFallbackFileName(
-  propertyName: string,
-  fileExtension?: string,
-  mimeType?: string,
-): string {
-  const sanitizedExt =
-    typeof fileExtension === 'string'
-      ? fileExtension.trim().replace(/^\.+/, '').toLowerCase()
-      : '';
-  if (sanitizedExt && /^[a-z0-9]{1,16}$/.test(sanitizedExt)) {
-    return `${propertyName}.${sanitizedExt}`;
-  }
-  const normalizedMime =
-    typeof mimeType === 'string' ? mimeType.split(';')[0].trim().toLowerCase() : '';
-  const mimeExt = normalizedMime ? EXT_BY_MIME_TYPE[normalizedMime] : undefined;
-  return `${propertyName}.${mimeExt || 'bin'}`;
+/** The extension of a file, from n8n's own metadata. */
+function knownExtension(fileExtension?: string, mimeType?: string): string | undefined {
+  const extension = String(fileExtension ?? '').trim().replace(/^\.+/, '').toLowerCase();
+  if (/^[a-z0-9]{1,16}$/.test(extension)) return extension;
+  return EXT_BY_MIME_TYPE[String(mimeType ?? '').split(';')[0].trim().toLowerCase()];
+}
+
+/**
+ * BoringKit recognises files by their extension, but a download from a URL such
+ * as /files/123 has none, and "invoice.2027" only looks as if it had one.
+ */
+function fileNameWithType(file: IBinaryData, propertyName: string, toolSlug: string): string {
+  const name = String(file.fileName ?? '').trim();
+  const extension = knownExtension(file.fileExtension, file.mimeType);
+  if (!name) return `${propertyName}.${extension ?? 'bin'}`;
+  // File Renamer works on the names themselves.
+  const complete = /\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,16}$/i.test(name) || toolSlug === 'file-renamer';
+  return complete || !extension ? name : `${name}.${extension}`;
 }
 
 function isTextPreviewable(contentType: string): boolean {
@@ -88,43 +93,14 @@ function deriveIdempotencyKey(context: IExecuteFunctions, itemIndex: number): st
   return `n8n-${createHash('sha256').update(JSON.stringify(identity)).digest('hex')}`;
 }
 
-function parseOptionsJson(node: INode, raw: unknown, itemIndex: number): Record<string, unknown> {
-  if (raw === undefined || raw === null || raw === '') {
-    return {};
-  }
-  let parsed: unknown = raw;
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (!trimmed) {
-      return {};
-    }
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch (err) {
-      throw new NodeOperationError(
-        node,
-        `Invalid Options JSON: ${err instanceof Error ? err.message : String(err)}`,
-        { itemIndex },
-      );
-    }
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new NodeOperationError(
-      node,
-      'Options JSON must be a JSON object (for example, {"level":"balanced"}).',
-      { itemIndex },
-    );
-  }
-  return parsed as Record<string, unknown>;
-}
-
 export class BoringKit implements INodeType {
   description: INodeTypeDescription = {
     displayName: 'BoringKit',
     name: 'boringKit',
     icon: { light: 'file:boringkit.svg', dark: 'file:boringkit.dark.svg' },
     group: ['transform'],
-    version: 1,
+    // 0.1 nodes kept their settings in one JSON field that this version no longer has.
+    version: 2,
     subtitle:
       '={{$parameter["operation"] === "custom" ? $parameter["customToolSlug"] : $parameter["operation"]}}',
     description:
@@ -183,13 +159,13 @@ export class BoringKit implements INodeType {
           {
             name: 'Fill PDF Form Mail Merge',
             value: 'pdf-form-mail-merge',
-            description: 'Fill a PDF form once for each row of CSV or JSON data',
+            description: 'Fill one PDF form once for each row of a CSV file',
             action: 'Fill PDF form mail merge',
           },
           {
             name: 'Merge PDFs',
             value: 'merge-pdf',
-            description: 'Merge two or more PDF files into one document',
+            description: 'Merge two or more PDF files from the same item into one document',
             action: 'Merge PDF files',
           },
           {
@@ -251,7 +227,7 @@ export class BoringKit implements INodeType {
           {
             name: 'Reconcile 2 CSVs',
             value: 'csv-reconcile',
-            description: 'Compare and reconcile two CSV files by key columns',
+            description: 'Compare and reconcile two CSV files by a key column',
             action: 'Reconcile two CSV files',
           },
         ],
@@ -291,7 +267,7 @@ export class BoringKit implements INodeType {
           {
             name: 'Generate Invoice PDF',
             value: 'invoice-generator',
-            description: 'Generate a clean PDF invoice from structured JSON',
+            description: 'Generate a clean PDF invoice from fields or JSON',
             action: 'Generate invoice PDF',
           },
         ],
@@ -330,81 +306,21 @@ export class BoringKit implements INodeType {
           },
         },
       },
-      {
-        displayName: 'Input Mode',
-        name: 'inputMode',
-        type: 'options',
-        default: 'binary',
-        description: 'Whether to send binary file(s) from the incoming item or inline text/JSON/CSV',
-        options: [
-          {
-            name: 'Binary File(s)',
-            value: 'binary',
-            description: 'Read one or more files from the item binary data',
-          },
-          {
-            name: 'Text / JSON / CSV',
-            value: 'text',
-            description: 'Send inline text, CSV, or JSON payload',
-          },
-        ],
-      },
-      {
-        displayName: 'Binary Property Name(s)',
-        name: 'binaryPropertyNames',
-        type: 'string',
-        default: 'data',
-        placeholder: 'e.g. data or pdf1,pdf2',
-        description:
-          'Binary property name(s) on the input item, separated by commas (for example, "data" or "file1,file2")',
-        displayOptions: {
-          show: {
-            inputMode: ['binary'],
-          },
-        },
-      },
-      {
-        displayName: 'Text Input',
-        name: 'textInput',
-        type: 'string',
-        typeOptions: {
-          rows: 6,
-        },
-        default: '',
-        description:
-          'Inline text, CSV, or JSON for tools that accept text, such as csv-cleaner, csv-to-xlsx, invoice-generator, or custom tools',
-        displayOptions: {
-          show: {
-            inputMode: ['text'],
-          },
-        },
-      },
-      {
-        displayName: 'Options (JSON)',
-        name: 'optionsJson',
-        type: 'json',
-        default: '{}',
-        description: 'JSON object of options for the selected tool, passed to BoringKit',
-      },
-      {
-        displayName: 'Output Binary Property',
-        name: 'outputBinaryPropertyName',
-        type: 'string',
-        default: 'data',
-        description: 'Name of the binary property where the BoringKit output file will be stored',
-      },
-      {
-        displayName: 'Idempotency Key',
-        name: 'idempotencyKey',
-        type: 'string',
-        default: '',
-        description:
-          'Leave blank to use a key that stays the same across Retry On Fail attempts and differs per execution, loop run and item. A custom key must be unique per intended job.',
-      },
+      ...inputProperties,
+      ...invoiceProperties,
+      ...toolOptionProperties,
     ],
   };
 
   async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+    // Running such a node would silently ignore its settings, so stop before any file is sent.
+    if (this.getNode().typeVersion < 2) {
+      throw new NodeOperationError(
+        this.getNode(),
+        'This BoringKit node was added with version 0.1 of the package. Delete it and add the BoringKit node again to set its options.',
+      );
+    }
+
     const items = this.getInputData();
     const credentials = await this.getCredentials<{
       apiKey?: string;
@@ -435,26 +351,38 @@ export class BoringKit implements INodeType {
           );
         }
 
-        const inputMode = String(this.getNodeParameter('inputMode', itemIndex, 'binary')).trim();
-        const options = parseOptionsJson(
-          this.getNode(),
-          this.getNodeParameter('optionsJson', itemIndex, '{}'),
-          itemIndex,
+        const inputMode = effectiveInputMode(
+          operation,
+          this.getNodeParameter('inputMode', itemIndex, ''),
         );
+        const options = readToolOptions(this, operation, itemIndex);
+        const additionalOptions = this.getNodeParameter(
+          'additionalOptions',
+          itemIndex,
+          {},
+        ) as IDataObject;
         const outputBinaryPropertyName =
-          String(this.getNodeParameter('outputBinaryPropertyName', itemIndex, 'data')).trim() || 'data';
-        const idempotencyKey = String(
-          this.getNodeParameter('idempotencyKey', itemIndex, ''),
-        ).trim();
+          String(additionalOptions.outputBinaryPropertyName ?? 'data').trim() || 'data';
+        const idempotencyKey = String(additionalOptions.idempotencyKey ?? '').trim();
 
         let files: BoringKitFileInput[] | undefined;
         let text: string | undefined;
 
-        if (inputMode === 'text') {
-          text = String(this.getNodeParameter('textInput', itemIndex, ''));
+        if (inputMode === 'fields') {
+          text = buildInvoice(
+            (name) => this.getNodeParameter(name, itemIndex, undefined),
+            readAdditionalOptions(this, operation, itemIndex),
+          );
+        } else if (inputMode === 'text') {
+          const isInvoice = operation === 'invoice-generator';
+          text = readTextInput(
+            this.getNodeParameter('textInput', itemIndex, ''),
+            isInvoice ? 'Invoice JSON' : 'Text Input',
+          );
+          if (isInvoice) checkInvoiceJson(text);
         } else {
           const rawBinaryNames = String(
-            this.getNodeParameter('binaryPropertyNames', itemIndex, 'data'),
+            this.getNodeParameter('binaryPropertyNames', itemIndex, 'data') ?? '',
           );
           const propertyNames = rawBinaryNames
             .split(',')
@@ -464,7 +392,7 @@ export class BoringKit implements INodeType {
           if (propertyNames.length === 0) {
             throw new NodeOperationError(
               this.getNode(),
-              'Binary Property Name(s) must specify at least one binary property.',
+              '"Binary Property Name" is empty. Enter the name of the binary property that holds the file.',
               { itemIndex },
             );
           }
@@ -476,21 +404,19 @@ export class BoringKit implements INodeType {
             if (!binaryMeta) {
               throw new NodeOperationError(
                 this.getNode(),
-                `Binary property "${propertyName}" was not found on item ${itemIndex}.`,
+                `Binary property "${propertyName}" was not found on item ${itemIndex}. The item has ${Object.keys(itemBinary ?? {}).join(', ') || 'no binary data'}.`,
                 { itemIndex },
               );
             }
             const buffer = await this.helpers.getBinaryDataBuffer(itemIndex, propertyName);
-            const resolvedFileName =
-              typeof binaryMeta.fileName === 'string' && binaryMeta.fileName.trim()
-                ? binaryMeta.fileName.trim()
-                : deriveFallbackFileName(propertyName, binaryMeta.fileExtension, binaryMeta.mimeType);
+            const resolvedFileName = fileNameWithType(binaryMeta, propertyName, toolSlug);
             files.push({
               buffer,
               fileName: resolvedFileName,
               mimeType: binaryMeta.mimeType || 'application/octet-stream',
             });
           }
+          checkFileCount(operation, files);
         }
 
         const result = await runBoringKitTool({
@@ -518,11 +444,13 @@ export class BoringKit implements INodeType {
           byteLength: result.buffer.byteLength,
         };
 
-        if (
-          isTextPreviewable(result.contentType) &&
-          result.buffer.byteLength <= MAX_TEXT_PREVIEW_BYTES
-        ) {
-          json.textPreview = result.buffer.toString('utf8');
+        if (isTextPreviewable(result.contentType)) {
+          if (result.buffer.byteLength <= MAX_TEXT_PREVIEW_BYTES) {
+            json.textPreview = result.buffer.toString('utf8');
+          } else {
+            // Say so, or a workflow that reads textPreview would treat a long result as empty.
+            json.textPreviewOmitted = true;
+          }
         }
 
         returnData.push({
@@ -543,6 +471,7 @@ export class BoringKit implements INodeType {
             if (err.code) errorJson.code = err.code;
             if (err.status !== undefined) errorJson.status = err.status;
             if (err.jobId) errorJson.jobId = err.jobId;
+            if (err.hint) errorJson.hint = err.hint;
           }
           returnData.push({
             json: errorJson,
@@ -556,10 +485,14 @@ export class BoringKit implements INodeType {
           throw new NodeApiError(this.getNode(), { message: err.message } as JsonObject, {
             itemIndex,
             message: err.message,
+            description: err.hint,
             httpCode: String(err.status),
           });
         }
-        throw new NodeOperationError(this.getNode(), err as Error, { itemIndex });
+        throw new NodeOperationError(this.getNode(), err as Error, {
+          itemIndex,
+          description: err instanceof BoringKitApiError ? err.hint : undefined,
+        });
       }
     }
 

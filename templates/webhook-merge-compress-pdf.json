@@ -23,16 +23,15 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000,
-      "typeVersion": 1,
+      "typeVersion": 2,
       "position": [520, 300],
       "parameters": {
         "resource": "pdf",
         "operation": "merge-pdf",
-        "inputMode": "binary",
-        "binaryPropertyNames": "pdf0,pdf1",
-        "optionsJson": "{}",
-        "outputBinaryPropertyName": "mergedPdf",
-        "idempotencyKey": ""
+        "binaryPropertyNames": "={{ Object.keys($binary).join(',') }}",
+        "additionalOptions": {
+          "outputBinaryPropertyName": "mergedPdf"
+        }
       },
       "credentials": {
         "boringKitApi": {
@@ -48,16 +47,16 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000,
-      "typeVersion": 1,
+      "typeVersion": 2,
       "position": [800, 300],
       "parameters": {
         "resource": "pdf",
         "operation": "compress-pdf",
-        "inputMode": "binary",
         "binaryPropertyNames": "mergedPdf",
-        "optionsJson": "{\"level\":\"balanced\"}",
-        "outputBinaryPropertyName": "data",
-        "idempotencyKey": ""
+        "additionalOptions": {
+          "level": "balanced",
+          "outputBinaryPropertyName": "data"
+        }
       },
       "credentials": {
         "boringKitApi": {

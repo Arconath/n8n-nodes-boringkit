@@ -20,16 +20,16 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000,
-      "typeVersion": 1,
+      "typeVersion": 2,
       "position": [520, 300],
       "parameters": {
         "resource": "invoice",
         "operation": "invoice-generator",
         "inputMode": "text",
-        "textInput": "={{JSON.stringify({ number: String($json.body?.invoiceNumber || 'INV-1001'), issueDate: String($json.body?.issueDate || '2026-01-15'), dueDate: String($json.body?.dueDate || '2026-01-29'), currency: String($json.body?.currency || 'USD'), sellerName: String($json.body?.sellerName || 'Example Studio LLC'), sellerDetails: String($json.body?.sellerDetails || '100 Market Street, Suite 400'), logo: String($json.body?.logo || ''), buyerName: String($json.body?.customerName || 'Sample Client Inc.'), buyerDetails: String($json.body?.buyerDetails || ''), taxLabel: String($json.body?.taxLabel || 'Tax'), taxRate: String($json.body?.taxRate ?? '0'), discountType: String($json.body?.discountType || 'amount'), discount: String($json.body?.discount ?? '0'), shipping: String($json.body?.shipping ?? '0'), amountPaid: String($json.body?.amountPaid ?? '0'), paymentMethod: String($json.body?.paymentMethod || 'Bank Transfer'), notes: String($json.body?.notes || ''), terms: String($json.body?.terms || 'Net 14'), accent: String($json.body?.accent || '#123456'), items: Array.isArray($json.body?.items) && $json.body.items.length ? $json.body.items.map((item, idx) => ({ id: String(item.id || idx + 1), description: String(item.description || ''), quantity: String(item.quantity ?? '1'), unitPrice: String(item.unitPrice ?? '0') })) : [{ id: '1', description: 'Monthly Retainer', quantity: '1', unitPrice: '500' }] })}}",
-        "optionsJson": "{}",
-        "outputBinaryPropertyName": "invoicePdf",
-        "idempotencyKey": "={{$json.body?.invoiceNumber ? 'invoice-' + $json.body.invoiceNumber : ''}}"
+        "textInput": "={{ JSON.stringify({ number: String($json.body.invoiceNumber ?? ''), issueDate: String($json.body.issueDate ?? ''), dueDate: String($json.body.dueDate ?? ''), currency: String($json.body.currency ?? ''), sellerName: String($json.body.sellerName ?? ''), sellerDetails: String($json.body.sellerDetails ?? ''), logo: String($json.body.logo ?? ''), buyerName: String($json.body.buyerName ?? ''), buyerDetails: String($json.body.buyerDetails ?? ''), taxLabel: String($json.body.taxLabel ?? 'Tax'), taxRate: String($json.body.taxRate ?? '0'), discountType: String($json.body.discountType ?? 'amount'), discount: String($json.body.discount ?? '0'), shipping: String($json.body.shipping ?? '0'), amountPaid: String($json.body.amountPaid ?? '0'), paymentMethod: String($json.body.paymentMethod ?? ''), notes: String($json.body.notes ?? ''), terms: String($json.body.terms ?? ''), accent: String($json.body.accent ?? '#111111'), items: ($json.body.items ?? []).map((item, index) => ({ id: String(index + 1), description: String(item.description ?? ''), quantity: String(item.quantity ?? ''), unitPrice: String(item.unitPrice ?? '') })) }) }}",
+        "additionalOptions": {
+          "outputBinaryPropertyName": "invoicePdf"
+        }
       },
       "credentials": {
         "boringKitApi": {

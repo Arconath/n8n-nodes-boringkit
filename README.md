@@ -31,13 +31,18 @@ In n8n, open **Settings**, then **Community Nodes**, select **Install** and ente
 
 ## Usage
 
-* **Input Mode** chooses between binary files from the incoming item and inline text, CSV or JSON.
-* **Binary Property Name(s)** takes one name or a list separated by commas, for example `file1,file2`.
-* **Options (JSON)** passes settings to the tool, for example `{"level":"balanced"}` for PDF compression. The [API documentation](https://boringkit.com/api/docs) lists the options for each tool.
-* **Output Binary Property** names where the result is stored.
-* **Idempotency Key** can stay blank. The node then uses a key that stays the same across Retry On Fail attempts, so a retry does not charge twice.
+* **Binary Property Name** is the binary property of the incoming item that holds your file, usually `data`.
+* **Merge PDFs**, **Reconcile 2 CSVs**, **Visual Compare 2 PDFs** and **Fill PDF Form Mail Merge** need several files on the same item. List them separated by commas, for example `file1,file2`. If each file is on its own item, combine the items first, for example with the Aggregate node.
+* **Clean CSV**, **CSV to Excel XLSX** and **Run Any BoringKit Tool** also take text. Choose it under **Input Mode**.
+* **Generate Invoice PDF** has a field for each part of the invoice. Choose **JSON Text** under **Input Mode** when the number of line items varies; the invoice template shows every field.
+* Each operation shows its own fields. The ones it needs, such as **Key Column** for Reconcile 2 CSVs, are on the main form. The rest, such as **Compression Level**, are under **Additional Options**.
+* **Run Any BoringKit Tool** takes its settings under **Tool Options**, each with a name, a type and a value. The [API documentation](https://boringkit.com/api/docs) lists them for each tool.
+* **Output Binary Property**, under **Additional Options**, names where the result is stored.
+* **Idempotency Key**, under **Additional Options**, can be left out. The node then uses a key that stays the same across Retry On Fail attempts, so a retry does not charge twice.
 
-The output item also contains `toolSlug`, `jobId`, `costUnits`, `filename`, `contentType`, `byteLength` and, for small text results, `textPreview`.
+A field that is empty, or whose expression finds no value, stops the run before a file is sent. When BoringKit is busy the node waits and tries again. If a job itself fails, its cloud files are returned and Retry On Fail gives the same answer: correct the file or options, then run the workflow again.
+
+The output item also contains `toolSlug`, `jobId`, `costUnits`, `filename`, `contentType`, `byteLength` and, for text results up to 256 KB, `textPreview`. For a longer text `textPreviewOmitted` is `true`; read it from the binary property, for example with the Extract From File node.
 
 ## Example workflows
 
@@ -45,11 +50,15 @@ Import a file from the [templates](templates) folder with **Import from File** i
 
 | Template | What it does |
 | --- | --- |
-| [webhook-merge-compress-pdf.json](templates/webhook-merge-compress-pdf.json) | Receives two PDFs, merges and compresses them, and returns the result |
+| [webhook-merge-compress-pdf.json](templates/webhook-merge-compress-pdf.json) | Receives several PDFs, merges and compresses them, and returns the result |
 | [email-attachment-pdf-to-text.json](templates/email-attachment-pdf-to-text.json) | Extracts text from a PDF email attachment |
 | [csv-reconcile-daily-report.json](templates/csv-reconcile-daily-report.json) | Compares two CSV exports every day |
 | [xlsx-to-csv-clean-pipeline.json](templates/xlsx-to-csv-clean-pipeline.json) | Converts a workbook to CSV and cleans it |
 | [generate-invoice-pdf-and-store.json](templates/generate-invoice-pdf-and-store.json) | Builds an invoice PDF and stores it in S3 compatible storage |
+
+## Upgrading from 0.1
+
+Version 0.2 replaces the **Options (JSON)** field with a field for each setting. A BoringKit node added with 0.1 stops with a message instead of running without its settings: delete it, add the node again and set its options.
 
 ## Development
 
@@ -61,7 +70,7 @@ npm test
 
 ## Releases
 
-Every release is published by GitHub Actions with an npm provenance statement. Set the version in `package.json` and `package-lock.json`, merge to `main`, then push a tag with the same number, for example `0.1.1`.
+Every release is published by GitHub Actions with an npm provenance statement. Set the version in `package.json` and `package-lock.json`, merge to `main`, then push a tag with the same number, for example `0.2.0`.
 
 ## Support
 
